@@ -24,6 +24,11 @@ u.GetClientRect.argtypes = [w.HWND, c.POINTER(w.RECT)]
 u.SetForegroundWindow.argtypes = [w.HWND]
 u.IsWindowVisible.argtypes = [w.HWND]
 u.IsWindowVisible.restype = w.BOOL
+u.ShowWindow.argtypes = [w.HWND, c.c_int]
+u.SetWindowPos.argtypes = [w.HWND, w.HWND, c.c_int, c.c_int, c.c_int, c.c_int, w.UINT]
+u.SetWindowPos.restype = w.BOOL
+u.BringWindowToTop.argtypes = [w.HWND]
+u.UpdateWindow.argtypes = [w.HWND]
 u.SetProcessDpiAwarenessContext(c.c_void_p(-4))
 
 setup = Path("Screenshot-2.0.3-Release-x64.exe").resolve()
@@ -61,7 +66,10 @@ def until(check, description, timeout=60):
 
 
 def window():
-    return until(lambda: u.FindWindowW("ScreenshotNativeSetup", None), "Native setup did not open")
+    def visible():
+        hwnd = u.FindWindowW("ScreenshotNativeSetup", None)
+        return hwnd if hwnd and u.IsWindowVisible(hwnd) else None
+    return until(visible, "Native setup did not open")
 
 
 def click(hwnd, x, y):
@@ -77,18 +85,36 @@ def key(hwnd, vk, up=False):
     time.sleep(0.2)
 
 
-def shot(hwnd, name, background):
+def expose(hwnd):
+    # The hosted runner's console may hold the foreground lock. Set the test
+    # window topmost without modifying the production installer's z-order.
+    u.ShowWindow(hwnd, 9)  # SW_RESTORE
+    assert u.SetWindowPos(hwnd, w.HWND(-1), 0, 0, 0, 0, 0x0043)  # SHOWWINDOW | NOMOVE | NOSIZE
+    u.BringWindowToTop(hwnd)
     u.SetForegroundWindow(hwnd)
-    time.sleep(0.3)
+    u.UpdateWindow(hwnd)
+
+def shot(hwnd, name, background, marker=None):
     origin, bounds = w.POINT(), w.RECT()
-    assert u.ClientToScreen(hwnd, c.byref(origin))
-    assert u.GetClientRect(hwnd, c.byref(bounds))
+    expose(hwnd)
     scale = u.GetDpiForWindow(hwnd) / 96
+    assert u.GetClientRect(hwnd, c.byref(bounds))
     assert (bounds.right, bounds.bottom) == (round(854 * scale), round(577 * scale))
-    image = ImageGrab.grab(bbox=(origin.x, origin.y, origin.x + bounds.right, origin.y + bounds.bottom)).convert("RGB")
-    image.save(review / f"{name}.png")
-    assert image.getpixel((round(12 * scale), round(120 * scale))) == background
-    return image
+    end = time.monotonic() + 30
+    while True:
+        assert u.ClientToScreen(hwnd, c.byref(origin))
+        image = ImageGrab.grab(bbox=(origin.x, origin.y, origin.x + bounds.right, origin.y + bounds.bottom)).convert("RGB")
+        observed = image.getpixel((round(12 * scale), round(120 * scale)))
+        ready = observed == background
+        if marker is not None:
+            x, y, expected = marker
+            ready = ready and image.getpixel((round(x * scale), round(y * scale))) == expected
+        if ready or time.monotonic() >= end:
+            image.save(review / f"{name}.png")
+            assert ready, f"Installer capture {name} did not show expected theme/stage; background {observed} vs {background}, marker {marker}"
+            return image
+        time.sleep(0.25)
+        expose(hwnd)
 
 
 def setting(name):
@@ -172,7 +198,8 @@ def install(clean):
             until(lambda: (target / "Uninstall.exe").exists(), "No installed uninstaller")
             until(lambda: (target / "Screenshot.exe").read_bytes() == payload.read_bytes(), "Installed payload differs")
             until(lambda: not u.IsWindowVisible(edit), "Setup did not leave settings")
-            time.sleep(1)
+            button = (227, 228, 223) if dark else (6, 113, 255)
+            shot(hwnd, f"{theme}-hotkey", bg, marker=(65, 310, button))
             assert desktop_link.exists() == clean and menu_link.exists() == clean, "Shortcut choices were not applied"
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Screenshot") as k:
                 assert winreg.QueryValueEx(k, "DisplayVersion")[0] == "2.0.3"
@@ -181,7 +208,6 @@ def install(clean):
                 (target / "user-owned-sentinel.txt").write_text("preserve")
             else:
                 assert (target / "user-owned-sentinel.txt").read_text() == "preserve"
-            shot(hwnd, f"{theme}-hotkey", bg)
             click(hwnd, 150, 230)
             key(hwnd, 44, up=True)
             click(hwnd, 150, 311)
@@ -191,12 +217,12 @@ def install(clean):
             key(hwnd, 134)
             click(hwnd, 150, 311)
             until(lambda: setting("HotkeyVK") == 134, "F23 was not saved")
-            finish = shot(hwnd, f"{theme}-finish", bg)
+            finish = shot(hwnd, f"{theme}-finish", bg, marker=(410, 163, (46, 175, 104)))
             assert finish.getpixel((round(410 * scale), round(163 * scale))) == (46, 175, 104), "Success check is missing"
             if not clean:
                 # Reinstallation must preserve original language/theme and allow closing without launch.
                 # F23 succeeded, so the launch toggle is on the standard completion position.
-                click(hwnd, 345, 320)
+                click(hwnd, 345, 330)
             click(hwnd, 427, 388)
             if clean:
                 until(lambda: u.FindWindowW("ScreenshotSettings", None), "App was not launched")
