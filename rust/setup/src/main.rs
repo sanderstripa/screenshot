@@ -4,7 +4,7 @@ mod draw;
 mod install;
 
 use draw::{Drawing, Rect, contains, rect};
-use install::{Installer, PROGRESS, VERSION, wide};
+use install::{Installer, PROGRESS, system_dark, wide};
 use std::{
     cell::RefCell,
     mem::{size_of, zeroed},
@@ -13,7 +13,7 @@ use std::{
 };
 use windows::Win32::{
     Graphics::DirectWrite::{
-        DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
+        DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
     },
     System::Com::*,
     UI::Shell::*,
@@ -33,6 +33,7 @@ const WM_MOUSELEAVE: u32 = 0x02a3;
 #[derive(Clone, Copy, PartialEq)]
 enum Stage {
     Welcome,
+    Language,
     Settings,
     Installing,
     Hotkey,
@@ -46,6 +47,8 @@ enum Id {
     Close,
     Minimize,
     Primary,
+    Language,
+    LanguageNext,
     Settings,
     Back,
     Ru,
@@ -71,6 +74,8 @@ enum Kind {
     Primary,
     Text,
     Outline,
+    LanguageField,
+    LanguageOption(bool),
     Choice(bool),
     Toggle(bool),
     Caption,
@@ -137,6 +142,8 @@ struct Setup {
     backend: Arc<Mutex<Installer>>,
     uninstall: bool,
     english: bool,
+    language_open: bool,
+    language_active_english: bool,
     dark: bool,
     desktop: bool,
     menu: bool,
@@ -153,6 +160,7 @@ struct Setup {
     hover: Option<Id>,
     pressed: Option<Id>,
     error: String,
+    retry_install: bool,
     job: Option<(Job, mpsc::Receiver<JobResult>)>,
 }
 
@@ -297,11 +305,13 @@ fn window() -> Result<(), String> {
             backend: Arc::new(Mutex::new(backend)),
             uninstall,
             english: false,
-            dark: false,
+            language_open: false,
+            language_active_english: false,
+            dark: system_dark(),
             desktop: true,
             menu: true,
             launch: true,
-            stage: Stage::Welcome,
+            stage: if uninstall { Stage::Welcome } else { Stage::Language },
             path,
             key: 44,
             modifiers: 0,
@@ -313,6 +323,7 @@ fn window() -> Result<(), String> {
             hover: None,
             pressed: None,
             error: String::new(),
+            retry_install: false,
             job: None,
         };
         setup.theme();
@@ -385,6 +396,25 @@ impl Setup {
                     tr("Настройки установки", "Installation settings"),
                     Kind::Text,
                 );
+            }
+            Stage::Language => {
+                add(Id::Language, rect(45.0, 291.0, 228.0, 42.0),
+                    if self.english { "English" } else { "Русский" }, Kind::LanguageField);
+                add(Id::LanguageNext, rect(45.0, 349.0, 228.0, 49.0),
+                    tr("Далее", "Next"), Kind::Primary);
+                if self.language_open {
+                    add(Id::Ru, rect(50.0, 343.0, 218.0, 34.0), "Русский", Kind::LanguageOption(!self.english));
+                    add(Id::En, rect(50.0, 377.0, 218.0, 34.0), "English", Kind::LanguageOption(self.english));
+                }
+            }
+            Stage::Settings if !self.uninstall => {
+                let bw = if self.english { 82.0 } else { 91.0 };
+                add(Id::Path, rect(45.0, 151.0, 764.0 - bw - 10.0, 35.0), "", Kind::Edit);
+                add(Id::Browse, rect(809.0 - bw, 151.0, bw, 35.0), tr("Выбрать…", "Browse…"), Kind::Outline);
+                add(Id::Desktop, rect(45.0, 211.0, 764.0, 38.0), tr("Ярлык на рабочем столе", "Desktop shortcut"), Kind::Toggle(self.desktop));
+                add(Id::Menu, rect(45.0, 249.0, 764.0, 38.0), tr("Ярлык в меню «Пуск»", "Start menu shortcut"), Kind::Toggle(self.menu));
+                add(Id::Back, rect(45.0, 446.0, 106.0, 49.0), tr("Назад", "Back"), Kind::Outline);
+                add(Id::Accept, rect(549.0, 446.0, 260.0, 49.0), tr("Установить", "Install"), Kind::Primary);
             }
             Stage::Settings => {
                 add(
@@ -501,38 +531,20 @@ impl Setup {
                 );
             }
             Stage::Finish => {
-                let y = if self.uninstall {
-                    320.0
-                } else if self.relogin {
-                    303.0
-                } else {
-                    292.0
-                };
-                add(
-                    Id::Done,
-                    rect(313.0, y, 228.0, 49.0),
-                    tr("Готово", "Done"),
-                    Kind::Primary,
-                );
+                let y = if self.uninstall { 320.0 } else if self.relogin { 380.0 } else { 355.0 };
                 if !self.uninstall {
-                    let w = if self.english { 250.0 } else { 268.0 };
-                    add(
-                        Id::Launch,
-                        rect((WIDTH - w) / 2.0, y + 64.0, w, 38.0),
-                        tr(
-                            "Запустить Screenshot после установки",
-                            "Launch Screenshot after installation",
-                        ),
-                        Kind::Toggle(self.launch),
-                    );
+                    let w = if self.english { 179.0 } else { 200.0 };
+                    add(Id::Launch, rect((WIDTH - w) / 2.0, y - 54.0, w, 38.0),
+                        tr("Запустить приложение", "Launch application"), Kind::Toggle(self.launch));
                 }
+                add(Id::Done, rect(313.0, y, 228.0, 49.0), tr("Готово", "Done"), Kind::Primary);
             }
             Stage::Installing => {}
         }
         if !self.error.is_empty() {
             add(
                 Id::Retry,
-                rect(45.0, 490.0, 100.0, 22.0),
+                rect(45.0, if self.stage == Stage::Settings && !self.uninstall { 387.0 } else { 490.0 }, 100.0, 22.0),
                 tr("Повторить", "Retry"),
                 Kind::Text,
             );
@@ -565,16 +577,6 @@ impl Setup {
             400,
             p.muted,
             L,
-            1.0,
-        );
-        let version = format!("{} {VERSION}", tr("Версия", "Version"));
-        text(
-            &version,
-            rect(550.0, 528.0, 259.0, 48.0),
-            10.0,
-            400,
-            p.muted,
-            DWRITE_TEXT_ALIGNMENT_TRAILING,
             1.0,
         );
         match self.stage {
@@ -617,6 +619,16 @@ impl Setup {
                         0.0,
                     );
                 }
+            }
+            Stage::Language => {
+                d.ribbon(rect(391.0, 61.0, 440.0, 365.0));
+                text(tr("УСТАНОВКА", "INSTALLATION"), rect(45.0, 167.0, 315.0, 17.0), 12.0, 600, p.ink, L, 4.0);
+                text("Screenshot", rect(45.0, 197.0, 365.0, 52.0), 42.0, 500, p.ink, L, -1.8);
+                text(tr("Язык установки", "Installation language"), rect(45.0, 265.0, 228.0, 18.0), 12.0, 400, p.ink, L, 0.0);
+            }
+            Stage::Settings if !self.uninstall => {
+                text(tr("Параметры установки", "Installation options"), rect(45.0, 66.0, 600.0, 29.0), 23.0, 500, p.ink, L, 0.0);
+                text(tr("Папка установки", "Installation folder"), rect(45.0, 127.0, 350.0, 17.0), 12.0, 400, p.ink, L, 0.0);
             }
             Stage::Settings => {
                 text(
@@ -741,13 +753,12 @@ impl Setup {
                 );
             }
             Stage::Finish => {
-                let y = if self.uninstall {
-                    215.0
-                } else if self.relogin {
-                    177.0
-                } else {
-                    188.0
-                };
+                let y = if self.uninstall { 215.0 } else { 197.0 };
+                if !self.uninstall {
+                    d.round(rect(405.0, 141.0, 44.0, 44.0), 22.0, Some(0x2eaf68), None);
+                    d.line(416.0, 163.0, 424.0, 171.0, 3.0, 0xffffff);
+                    d.line(424.0, 171.0, 438.0, 155.0, 3.0, 0xffffff);
+                }
                 text(
                     "Screenshot",
                     rect(45.0, y, 764.0, 52.0),
@@ -776,7 +787,7 @@ impl Setup {
                             "Для активации Print Screen может потребоваться повторный вход в Windows.",
                             "Sign out and back in to activate Print Screen if needed.",
                         ),
-                        rect(45.0, 283.0, 764.0, 20.0),
+                        rect(45.0, 294.0, 764.0, 20.0),
                         10.0,
                         400,
                         p.muted,
@@ -787,11 +798,12 @@ impl Setup {
             }
         }
         if !self.error.is_empty() {
-            d.round(rect(45.0, 439.0, 764.0, 83.0), 0.0, Some(p.bg), None);
-            d.line(45.0, 439.5, 809.0, 439.5, 1.0, p.border);
+            let top = if self.stage == Stage::Settings && !self.uninstall { 336.0 } else { 439.0 };
+            d.round(rect(45.0, top, 764.0, 83.0), 0.0, Some(p.bg), None);
+            d.line(45.0, top + 0.5, 809.0, top + 0.5, 1.0, p.border);
             text(
                 &self.error,
-                rect(45.0, 449.0, 764.0, 39.0),
+                rect(45.0, top + 10.0, 764.0, 39.0),
                 11.0,
                 400,
                 p.ink,
@@ -800,6 +812,10 @@ impl Setup {
             );
         }
         for c in self.controls() {
+            if self.stage == Stage::Language && self.language_open && c.id == Id::Ru {
+                d.round(rect(45.0, 337.0, 228.0, 80.0), 9.0,
+                    Some(if self.dark { 0x111215 } else { 0xfcfcfd }), Some(p.border));
+            }
             self.draw_control(d, &p, &c);
         }
     }
@@ -838,6 +854,25 @@ impl Setup {
             Kind::Outline => {
                 d.round(r, 6.0, hot.then_some(p.hover), Some(p.border));
                 d.text(&c.label, r, 12.0, 400, p.ink, C, 0.0);
+            }
+            Kind::LanguageField => {
+                d.round(r, 7.0, Some(p.field), Some(p.border));
+                d.text(&c.label, rect(r.left + 12.0, r.top, r.right - r.left - 52.0, 42.0), 13.0, 500, p.ink, L, 0.0);
+                // The chevron is inset 16px from the right, matching the application menu.
+                let x = r.right - 20.0;
+                let y = r.top + 21.0;
+                let dy = if self.language_open { -2.0 } else { 2.0 };
+                d.line(x - 4.0, y - dy, x, y + dy, 1.25, p.muted);
+                d.line(x, y + dy, x + 4.0, y - dy, 1.25, p.muted);
+            }
+            Kind::LanguageOption(selected) => {
+                let active = self.language_active_english == (c.id == Id::En);
+                if active || hot { d.round(r, 6.0, Some(p.hover), None); }
+                d.text(&c.label, rect(r.left + 29.0, r.top, r.right - r.left - 39.0, 34.0), 13.0, 400, p.ink, L, 0.0);
+                if selected {
+                    d.line(r.left + 11.0, r.top + 17.0, r.left + 15.0, r.top + 21.0, 1.7, p.ink);
+                    d.line(r.left + 15.0, r.top + 21.0, r.left + 22.0, r.top + 13.0, 1.7, p.ink);
+                }
             }
             Kind::Choice(active) => {
                 d.round(
@@ -1008,6 +1043,8 @@ impl Setup {
 
     fn stage(&mut self, stage: Stage) {
         self.stage = stage;
+        self.language_open = false;
+        self.retry_install = false;
         self.listening = false;
         self.error.clear();
         self.focus = None;
@@ -1033,17 +1070,29 @@ impl Setup {
             Id::Close => return true,
             Id::Minimize => return false,
             Id::Primary | Id::Accept => self.start(if self.uninstall {Job::Remove}else{Job::Install}),
-            Id::Settings => self.stage(Stage::Settings),
-            Id::Back => { self.read_path(); self.stage(Stage::Welcome); }
-            Id::Ru | Id::En => { self.english=id==Id::En; unsafe {self.sync_edit();} }
+            Id::Settings | Id::LanguageNext => self.stage(Stage::Settings),
+            Id::Language => {
+                self.language_open = !self.language_open;
+                self.language_active_english = self.english;
+            }
+            Id::Back => { self.read_path(); self.stage(if self.uninstall { Stage::Welcome } else { Stage::Language }); }
+            Id::Ru | Id::En => {
+                self.english = id == Id::En;
+                self.language_open = false;
+                if self.stage == Stage::Language {
+                    self.focus = Some(Id::Language);
+                    self.hover = None;
+                }
+                unsafe {self.sync_edit();}
+            }
             Id::Light | Id::Dark => { self.dark=id==Id::Dark; self.theme(); }
             Id::Path => unsafe { SetFocus(self.edit); },
-            Id::Browse => match choose_folder(self.hwnd) {
+            Id::Browse => { self.retry_install = false; match choose_folder(self.hwnd) {
                 Ok(Some(path)) => { self.path=path; unsafe {SetWindowTextW(self.edit,wide(&self.path).as_ptr());} }
                 Ok(None) => {}
                 Err(e) => self.error=self.tr("Не удалось выбрать папку. Укажите полный путь в поле установки.",
                     "Could not open the folder picker. Enter an absolute installation path in the field.").to_string()+&format!(" {e}"),
-            },
+            } },
             Id::Desktop => self.desktop=!self.desktop,
             Id::Menu => self.menu=!self.menu,
             Id::Launch => self.launch=!self.launch,
@@ -1054,7 +1103,7 @@ impl Setup {
             Id::Done if !self.uninstall&&self.launch => self.start(Job::Launch),
             Id::Done => return true,
             Id::Retry => return self.activate(match self.stage {
-                Stage::Settings=>Id::Browse,Stage::Hotkey=>Id::Next,Stage::Confirm=>Id::Replace,
+                Stage::Settings=>if self.retry_install { Id::Accept } else { Id::Browse },Stage::Hotkey=>Id::Next,Stage::Confirm=>Id::Replace,
                 Stage::Finish=>Id::Done,_=>Id::Primary,
             }),
         }
@@ -1138,8 +1187,10 @@ impl Setup {
             },
             Err(error) => {
                 eprintln!("Screenshot setup: {error}");
-                if !matches!(job, Job::Launch) {
-                    self.stage(Stage::Welcome);
+                match job {
+                    Job::Install => { self.stage(Stage::Settings); self.retry_install = true; }
+                    Job::Remove => self.stage(Stage::Welcome),
+                    Job::Launch => {}
                 }
                 self.error = if matches!(job, Job::Launch) {
                     self.tr("Screenshot установлен, но запуск не удался. Повторите или выключите тумблер запуска и нажмите «Готово».",
@@ -1208,6 +1259,22 @@ impl Setup {
             return false;
         }
         if up {
+            return false;
+        }
+        if self.stage == Stage::Language && self.language_open {
+            match vk {
+                VK_ESCAPE => { self.language_open = false; return false; }
+                VK_UP | VK_DOWN => { self.language_active_english = !self.language_active_english; self.hover = None; return false; }
+                VK_HOME => { self.language_active_english = false; self.hover = None; return false; }
+                VK_END => { self.language_active_english = true; self.hover = None; return false; }
+                VK_RETURN | VK_SPACE => return self.activate(if self.language_active_english { Id::En } else { Id::Ru }),
+                VK_TAB => { self.language_open = false; self.focus = Some(Id::Language); }
+                _ => {}
+            }
+        }
+        if self.stage == Stage::Language && self.focus == Some(Id::Language) && matches!(vk, VK_UP | VK_DOWN | VK_HOME | VK_END) {
+            self.language_open = true;
+            self.language_active_english = self.english;
             return false;
         }
         match vk {
@@ -1369,7 +1436,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     let mut pos = pos;
                     ScreenToClient(hwnd, &mut pos);
                     let control = s.hit(pos.x as f32 / s.scale, pos.y as f32 / s.scale);
-                    return Some(if control.is_some() {
+                    return Some(if control.is_some() || s.language_open {
                         HTCLIENT
                     } else {
                         HTCAPTION
@@ -1378,6 +1445,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 WM_NCLBUTTONDBLCLK => return Some(0),
                 WM_MOUSEMOVE => {
                     let hover = hit();
+                    if s.stage == Stage::Language && s.language_open && matches!(hover, Some(Id::Ru | Id::En)) {
+                        s.language_active_english = hover == Some(Id::En);
+                    }
                     if hover != s.hover {
                         s.hover = hover;
                         InvalidateRect(hwnd, null(), 0);
@@ -1394,6 +1464,15 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 WM_MOUSELEAVE => s.hover = None,
                 WM_LBUTTONDOWN => {
                     let id = hit();
+                    if s.stage == Stage::Language && s.language_open && !matches!(id, Some(Id::Language | Id::Ru | Id::En)) {
+                        s.language_open = false;
+                        // No click-through into the action underneath the menu.
+                        if id.is_none() || contains(rect(45.0, 337.0, 228.0, 80.0), pos.x as f32 / s.scale, pos.y as f32 / s.scale) {
+                            s.pressed = None;
+                            InvalidateRect(hwnd, null(), 0);
+                            return Some(0);
+                        }
+                    }
                     s.keyboard = false;
                     s.focus = id;
                     s.pressed = id;
@@ -1415,6 +1494,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                         return None;
                     }
                     close = s.key_event(w as u16, matches!(msg, WM_KEYUP | WM_SYSKEYUP));
+                }
+                WM_SETTINGCHANGE | WM_THEMECHANGED => {
+                    let dark = system_dark();
+                    if dark != s.dark { s.dark = dark; s.theme(); }
                 }
                 WM_TIMER if w == TIMER => close = s.advance(),
                 WM_SIZE => {

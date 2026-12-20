@@ -272,6 +272,13 @@ pub fn wide(value: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
     value.as_ref().encode_wide().chain(Some(0)).collect()
 }
 
+// Prefer the actual Windows app-theme setting; default to light if absent.
+pub fn system_dark() -> bool {
+    key(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|k| k.get_value::<u32, _>("AppsUseLightTheme"))
+        .is_ok_and(|value| value == 0)
+}
+
 fn hkcu() -> RegKey {
     RegKey::predef(HKEY_CURRENT_USER)
 }
