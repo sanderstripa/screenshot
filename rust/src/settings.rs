@@ -20,7 +20,7 @@ use crate::{
 };
 
 const WIDTH: f32 = 460.0;
-const HEIGHT: f32 = 636.0;
+const HEIGHT: f32 = 696.0;
 const SHEET_TIMER: usize = 3;
 const RETRY_TIMER: usize = 2;
 
@@ -28,6 +28,96 @@ thread_local! {
     static STATE: RefCell<Option<Settings>> = const { RefCell::new(None) };
 }
 
+
+// Process-wide state survives closing and reopening the settings window.
+#[derive(Clone, Default)]
+pub struct UpdateState {
+    pub state: usize,
+    pub target: String,
+    pub progress: u32,
+    checked: String,
+}
+thread_local! { static UPDATE: RefCell<UpdateState> = RefCell::new(UpdateState::default()); }
+pub fn update_state() -> UpdateState { UPDATE.with_borrow(Clone::clone) }
+pub fn update_receive(code: usize, value: isize) {
+    if code > 10 { return; }
+    UPDATE.with_borrow_mut(|u| {
+        u.state=code;
+        let v=value as u64;
+        if matches!(code,3|5|10) { u.target=format!("{}.{}.{}", (v>>32)&65535,(v>>16)&65535,v&65535); }
+        if code==4 { u.progress=value.clamp(0,100) as u32; }
+        if code==2 {
+            use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+            let mut t=unsafe { zeroed() };
+            unsafe {GetLocalTime(&mut t)};
+            u.checked=format!("{:02}:{:02}",t.wHour,t.wMinute);
+        }
+    });
+    STATE.with_borrow(|s| {if let Some(s)=s {s.invalidate();}});
+}
+impl UpdateState {
+    pub fn enabled(&self)->bool { !matches!(self.state,1|4|6) }
+    pub fn label(&self,en:bool)->&'static str {
+        let pair=match self.state {
+            1=>("Проверка обновлений…","Checking for updates…"),
+            2=>("У вас последняя версия","You are up to date"),
+            3=>("Доступно обновление","Update available"),
+            4=>("Загрузка обновления…","Downloading update…"),
+            5=>("Обновление загружено","Update downloaded"),
+            6=>("Установка обновления…","Installing update…"),
+            7=>("Ошибка обновления","Update failed"),
+            8=>("Обновление установлено","Update installed"),
+            9=>("Восстановление версии","Restore previous version"),
+            10=>("Завершите текущую работу","Finish current work"),
+            _=>("Обновления ещё не проверены","Updates not checked")
+        }; if en {pair.1}else{pair.0}
+    }
+    pub fn button(&self,en:bool)->&'static str {
+        let pair=match self.state {
+            1=>("Проверка…","Checking…"),3=>("Обновить","Update"),
+            4=>("Загрузка…","Downloading…"),5|10=>("Перезапустить","Restart"),
+            6=>("Установка…","Installing…"),7=>("Повторить","Retry"),
+            9=>("Восстановить","Restore"),
+            _=>("Проверить обновления","Check for updates")
+        };if en{pair.1}else{pair.0}
+    }
+    pub fn detail(&self,en:bool)->String {
+        let v=env!("CARGO_PKG_VERSION");
+        match self.state {
+            2=>format!("{} · {} {}",v,if en{"checked at"}else{"проверено в"},self.checked),
+            3=>format!("{} → {}",v,self.target),
+            4=>format!("{} · {}%",self.target,self.progress),
+            5=>format!("{} · {}",self.target,if en{"restart required"}else{"требуется перезапуск"}),
+            6=>self.target.clone(),
+            7=>if en{"Try checking again"}else{"Повторите проверку"}.into(),
+            8=>format!("{} {}",if en{"Installed version"}else{"Установлена версия"},v),
+            10=>if en{"Then restart to install"}else{"Затем перезапустите приложение"}.into(),
+            _=>v.into()
+        }
+    }
+}
+fn update_action(english: bool) {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::{Foundation::CloseHandle,System::Threading::{OpenEventW,SetEvent}};
+    let s=update_state();
+    if !s.enabled(){return;}
+    if matches!(s.state,3|5|9|10) {
+        let name=format!("Local\\SanderStripa.UpdateAction.Screenshot.{}",std::process::id());
+        let ok=unsafe{
+            let h=OpenEventW(0x0002,0,wide(&name).as_ptr());
+            if h.is_null(){false}else{let ok=SetEvent(h)!=0;CloseHandle(h);ok}
+        };
+        update_receive(if ok {if s.state==3{4}else{6}}else{7},0);
+        return;
+    }
+    let controller=unsafe{FindWindowW(wide("ScreenshotController").as_ptr(),wide("Screenshot").as_ptr())};
+    let launch=std::env::current_exe().and_then(|p| {
+        std::process::Command::new(p.with_file_name("UpdateCore.exe"))
+            .arg(std::process::id().to_string()).arg((controller as usize).to_string())
+            .arg(if english {"en"}else{"ru"}).creation_flags(0x08000000).spawn()
+    });
+    update_receive(if launch.is_ok(){1}else{7},0);
+}
 pub struct Settings {
     hwnd: HWND,
     pub scale: f32,
@@ -383,14 +473,7 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM)
                 0
             }
             Action::Update(english) => {
-                use std::os::windows::process::CommandExt;
-                let controller = FindWindowW(wide("ScreenshotController").as_ptr(), wide("Screenshot").as_ptr());
-                let launch = std::env::current_exe().and_then(|p| {
-                    std::process::Command::new(p.with_file_name("UpdateCore.exe"))
-                        .arg(std::process::id().to_string()).arg((controller as usize).to_string())
-                        .arg(if english {"en"} else {"ru"}).creation_flags(0x08000000).spawn()
-                });
-                if launch.is_err() { MessageBoxW(hwnd,wide(if english {"Could not start updater"} else {"Не удалось запустить обновление"}).as_ptr(),wide("Screenshot").as_ptr(),MB_ICONERROR); }
+                update_action(english);
                 0
             }
             Action::OpenLink(url) => {
@@ -544,8 +627,8 @@ impl Settings {
             (0, (28.0, 110.0, 432.0, 146.0)),
             (8, (28.0, 232.0, 208.0, 268.0)),
             (6, (300.0, 415.0, 432.0, 451.0)),
-            (9, (320.0, 580.0, 432.0, 612.0)),
-            (12, (165.0, 613.0, 295.0, 633.0)),
+            (9, (232.0, 635.0, 432.0, 667.0)),
+            (12, (165.0, 671.0, 295.0, 693.0)),
         ] {
             if within(left, top, right, bottom) {
                 return id;

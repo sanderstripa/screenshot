@@ -102,10 +102,10 @@ def shot(hwnd, name, background=None):
     assert u.ClientToScreen(hwnd, c.byref(point))
     image = ImageGrab.grab(bbox=(point.x, point.y, point.x+rect.right, point.y+rect.bottom)).convert('RGB')
     image.save(out/(name+'.png'))
-    sx, sy = image.width/460, image.height/636
+    sx, sy = image.width/460, image.height/696
     if background:
         assert image.getpixel((int(16*sx), int(195*sy))) == background, name+': background palette differs'
-        for label, bounds in [('title', (28,20,280,49)), ('shortcut',(95,113,365,145)), ('about',(28,478,230,501)), ('version',(340,515,432,539)), ('signature',(165,611,295,633))]:
+        for label, bounds in [('title', (28,20,280,49)), ('shortcut',(95,113,365,145)), ('about',(28,478,230,501)), ('version',(340,515,432,539)), ('signature',(165,671,295,693))]:
             region = image.crop(tuple(int(v*(sx if i%2==0 else sy)) for i,v in enumerate(bounds)))
             ink = sum(max(abs(p[i]-background[i]) for i in range(3))>60 for p in region.getdata())
             assert ink>15, name+': '+label+' missing'
@@ -150,6 +150,14 @@ try:
     assert read(config,'LanguageEN') == 1
     shot(hwnd,'live-english',(255,255,255))
     report('theme and language apply and persist immediately without a Save button')
+    controller = u.FindWindowW('ScreenshotController', None)
+    for code, value, name in [(2,0,'current'),(3,(2<<32)|(0<<16)|3,'available'),(4,64,'download'),(5,(2<<32)|3,'ready'),(7,0,'error'),(8,0,'installed')]:
+        u.SendMessageW(controller,0x805d,code,value)
+        image=shot(hwnd,'update-'+name,(255,255,255))
+        if code in (2,5,8):
+            assert sum(p[1]>p[0]+30 and p[1]>p[2]+15 for p in image.crop(tuple(int(v*image.width/460) for v in (28,590,54,616))).getdata())>20, 'Missing inline green status'
+    u.SendMessageW(controller,0x805d,0,0)
+    report('inline update statuses render in the settings window')
     click(hwnd,200,128);key(hwnd,0x86)
     assert read(config,'HotkeyVK') == 0x86 and owned(0x86)
     assert not owned(0x87), 'Old shortcut was not released'

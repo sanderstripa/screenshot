@@ -3,7 +3,7 @@
 
 Screenshot captures windows and screen regions on Windows. It saves a PNG to `Pictures\Screenshot` and copies the same image to the clipboard.
 
-[Download Screenshot 2.0.1 for Windows x64](https://github.com/sanderstripa/screenshot/releases/latest/download/Screenshot-2.0.1-Release-x64.exe)
+[Download Screenshot 2.0.2 for Windows x64](https://github.com/sanderstripa/screenshot/releases/latest/download/Screenshot-2.0.2-Release-x64.exe)
 
 ## Use
 

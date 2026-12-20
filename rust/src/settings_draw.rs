@@ -299,17 +299,32 @@ impl Drawing {
             true,
             0.0,
         );
-        self.button(
-            s,
-            p,
-            9,
-            rect(320.0, 580.0, 432.0, 612.0),
-            tr("Обновить", "Update"),
-            false,
-        );
+        let update=crate::settings::update_state();
+        let ok=matches!(update.state,2|5|8);
+        self.line(28.0,578.0,432.0,578.0,p.border);
+        self.round(rect(28.0,590.0,54.0,616.0),13.0,if ok{0x73c99a}else if update.state==7{0xe48181}else{p.field},true);
+        if ok {
+            self.line(34.0,603.0,39.0,608.0,0x17472d);
+            self.line(39.0,608.0,48.0,598.0,0x17472d);
+        } else {
+            self.text(match update.state{3=>"↑",4=>"↓",7=>"!",_=>"↻"},rect(28.0,590.0,54.0,616.0),BODY,p.ink,true,0.0);
+        }
+        text(update.label(s.english),rect(64.0,582.0,432.0,604.0),SECTION,p.ink);
+        self.text(&update.detail(s.english),rect(64.0,604.0,432.0,624.0),HINT,p.muted,false,0.0);
+        if update.state==4 {
+            self.round(rect(64.0,625.0,432.0,629.0),2.0,p.field,true);
+            if update.progress>0 {self.round(rect(64.0,625.0,64.0+368.0*update.progress as f32/100.0,629.0),2.0,0x73c99a,true);}
+        }
+        let button_rect=rect(232.0,635.0,432.0,667.0);
+        if update.enabled() {
+            self.button(s,p,9,button_rect,update.button(s.english),matches!(update.state,3|5));
+        } else {
+            self.field(button_rect,8.0,p.field,p.border);
+            self.text(update.button(s.english),button_rect,BODY,p.muted,true,0.0);
+        }
         self.text(
             "by connect.",
-            rect(165.0, 611.0, 295.0, 633.0),
+            rect(165.0, 671.0, 295.0, 693.0),
             HINT,
             if s.hovered != 12 {
                 p.muted
@@ -502,7 +517,7 @@ impl Drawing {
                 ) {
                     self.target.DrawBitmap(
                         &bitmap,
-                        Some(&rect(0.0, 0.0, 460.0, 636.0)),
+                        Some(&rect(0.0, 0.0, 460.0, 696.0)),
                         1.0,
                         D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
                         None,
@@ -511,7 +526,7 @@ impl Drawing {
             } else {
                 self.brush.SetColor(&color(p.background, 0.90));
                 self.target
-                    .FillRectangle(&rect(0.0, 0.0, 460.0, 636.0), &self.brush);
+                    .FillRectangle(&rect(0.0, 0.0, 460.0, 696.0), &self.brush);
             }
             self.target.SetTransform(&Matrix3x2 {
                 M32: -340.0 * (1.0 - s.sheet_progress),

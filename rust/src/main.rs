@@ -177,10 +177,11 @@ mod app {
                 unsafe {
                     use windows_sys::Win32::System::Threading::{OpenEventW, SetEvent};
                     let event = OpenEventW(0x0002, 0, wide(&name).as_ptr());
-                    if !event.is_null() { SetEvent(event); CloseHandle(event); }
+                    if !event.is_null() { if SetEvent(event)!=0 {settings::update_receive(8,0);} CloseHandle(event); }
                 }
             }
         }
+        if std::env::var_os("SANDER_UPDATE_FAILED").is_some(){settings::update_receive(7,0);}
         if capture {
             unsafe {
                 PostMessageW(hwnd, WM_HOTKEY, hotkey::ID as usize, 0);
@@ -254,6 +255,7 @@ mod app {
                 }
             }
             SETTINGS => settings::show(instance, PREVIEW.get()),
+            0x805d => settings::update_receive(wp,lp),
             0x805c => {
                 if overlay::active() { return 0; }
                 unsafe { PostQuitMessage(0); }
