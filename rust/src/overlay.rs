@@ -107,6 +107,8 @@ pub fn begin(instance: HINSTANCE, controller: HWND) {
     }
 }
 
+pub fn active() -> bool { ACTIVE.with_borrow(Option::is_some) }
+
 pub fn dismiss() {
     if let Some(overlay) = ACTIVE.take() {
         unsafe {

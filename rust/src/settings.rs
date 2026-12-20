@@ -311,6 +311,7 @@ enum Action {
     Resize(i32, i32, i32, i32),
     OpenFolder,
     OpenLink(&'static str),
+    Update(bool),
     ReplaceShortcut(bool),
 }
 
@@ -379,6 +380,17 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM)
                         SW_SHOWNORMAL,
                     );
                 }
+                0
+            }
+            Action::Update(english) => {
+                use std::os::windows::process::CommandExt;
+                let controller = FindWindowW(wide("ScreenshotController").as_ptr(), wide("Screenshot").as_ptr());
+                let launch = std::env::current_exe().and_then(|p| {
+                    std::process::Command::new(p.with_file_name("UpdateCore.exe"))
+                        .arg(std::process::id().to_string()).arg((controller as usize).to_string())
+                        .arg(if english {"en"} else {"ru"}).creation_flags(0x08000000).spawn()
+                });
+                if launch.is_err() { MessageBoxW(hwnd,wide(if english {"Could not start updater"} else {"Не удалось запустить обновление"}).as_ptr(),wide("Screenshot").as_ptr(),MB_ICONERROR); }
                 0
             }
             Action::OpenLink(url) => {
@@ -611,9 +623,7 @@ impl Settings {
                         }
                         9 => {
                             self.invalidate();
-                            return Action::OpenLink(
-                                "https://github.com/sanderstripa/screenshot/releases",
-                            );
+                            return Action::Update(self.english);
                         }
                         12 => {
                             self.invalidate();

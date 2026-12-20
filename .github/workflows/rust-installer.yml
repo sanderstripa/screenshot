@@ -2,7 +2,7 @@ name: Screenshot Rust installer
 on:
   push:
     branches: [rust-edition]
-    paths: ['rust/**', '.github/workflows/rust-installer.yml']
+    paths: ['rust/**', 'update-core/**', '.github/workflows/rust-installer.yml']
 concurrency:
   group: screenshot-native-installer-rust-edition
   cancel-in-progress: true
@@ -18,6 +18,18 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.0'
+          cache: false
+      - name: Build and verify Update Core
+        run: |
+          Push-Location update-core
+          go test ./...
+          if ($LASTEXITCODE) { throw 'Update Core tests failed' }
+          go build -trimpath -ldflags "-H windowsgui -s -w -X main.product=Screenshot -X main.repo=screenshot -X main.current=2.0.1" -o ../UpdateCore.exe .
+          if ($LASTEXITCODE) { throw 'Update Core build failed' }
+          Pop-Location
       - name: Build Rust application and installer
         run: |
           $env:RUSTFLAGS = '-C target-feature=+crt-static'
@@ -35,23 +47,25 @@ jobs:
           rustc --edition 2024 --target x86_64-pc-windows-msvc -C opt-level=z -C target-feature=+crt-static rust/setup/cleanup.rs -o "$payload/cleanup.exe"
           if ($LASTEXITCODE) { throw 'Rust uninstaller cleanup build failed' }
           Copy-Item rust/target/x86_64-pc-windows-msvc/release/screenshot.exe "$payload/Screenshot.exe"
+          Copy-Item UpdateCore.exe "$payload/UpdateCore.exe"
+          Compress-Archive -Path "$payload/Screenshot.exe","$payload/UpdateCore.exe" -DestinationPath Screenshot-2.0.1-Update-x64.zip
           Invoke-WebRequest 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile "$payload/vc_redist.x64.exe"
           $signature = Get-AuthenticodeSignature "$payload/vc_redist.x64.exe"
           if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation(?:,|$)') { throw 'Microsoft runtime signature verification failed' }
           cargo build --manifest-path rust/setup/Cargo.toml --locked --release --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { throw 'Rust installer build failed' }
-          Copy-Item rust/setup/target/x86_64-pc-windows-msvc/release/screenshot-setup.exe Screenshot-2.0.0-Release-x64.exe
+          Copy-Item rust/setup/target/x86_64-pc-windows-msvc/release/screenshot-setup.exe Screenshot-2.0.1-Release-x64.exe
       - name: Verify installer artwork and embedded application
         run: |
           python -m pip install Pillow
           if ($LASTEXITCODE) { throw 'Pillow installation failed' }
-          python scripts/verify_icon.py assets/Screenshot-installer.ico Screenshot-2.0.0-Release-x64.exe
+          python scripts/verify_icon.py assets/Screenshot-installer.ico Screenshot-2.0.1-Release-x64.exe
           if ($LASTEXITCODE) { throw 'Installer icon verification failed' }
           python scripts/verify_icon.py assets/Screenshot.ico rust/setup/payload/Screenshot.exe
           if ($LASTEXITCODE) { throw 'Application icon verification failed' }
-          foreach ($file in @('rust/setup/payload/Screenshot.exe', 'Screenshot-2.0.0-Release-x64.exe')) {
+          foreach ($file in @('rust/setup/payload/Screenshot.exe', 'Screenshot-2.0.1-Release-x64.exe')) {
             $info = [Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path $file).Path)
-            if ($info.ProductName -ne 'Screenshot' -or $info.ProductVersion -ne '2.0.0' -or $info.FileVersion -ne '2.0.0.0') {
+            if ($info.ProductName -ne 'Screenshot' -or $info.ProductVersion -ne '2.0.1' -or $info.FileVersion -ne '2.0.1.0') {
               throw "Incorrect product or version metadata in $file"
             }
           }
@@ -63,28 +77,39 @@ jobs:
           if ($LASTEXITCODE -or ($dependencies -match 'wry|webview2|tao')) { throw 'Installer dependencies check failed' }
           python rust/setup/test-windows.py
           if ($LASTEXITCODE) { throw 'Installer lifecycle check failed' }
+      - name: Verify native update payload and application lifecycle
+        run: |
+          $archive = (Resolve-Path 'Screenshot-2.0.1-Update-x64.zip').Path
+          $process = Start-Process UpdateCore.exe -ArgumentList @('--verify-package', ('"'+$archive+'"')) -Wait -PassThru
+          if ($process.ExitCode) { throw 'Update payload validation failed' }
+          python update-core/lifecycle.py rust/setup/payload/Screenshot.exe ScreenshotController
+          if ($LASTEXITCODE) { throw 'Application update shutdown/readiness check failed' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Screenshot-2.0.0-Release-x64
+          name: Screenshot-2.0.1-Release-x64
           path: |
-            Screenshot-2.0.0-Release-x64.exe
+            Screenshot-2.0.1-Release-x64.exe
+            Screenshot-2.0.1-Update-x64.zip
             installer-review
-      - name: Publish Screenshot 2.0.0
+      - name: Publish Screenshot 2.0.1
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $asset = 'Screenshot-2.0.0-Release-x64.exe'
-          gh release view v2.0.0 --json tagName 2>$null
+          $asset = 'Screenshot-2.0.1-Release-x64.exe'
+          $update = 'Screenshot-2.0.1-Update-x64.zip'
+          $sums = foreach ($file in @($asset,$update)) { "$((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant())  $file" }
+          $sums | Set-Content SHA256SUMS.txt -Encoding ascii
+          gh release view v2.0.1 --json tagName 2>$null
           if ($LASTEXITCODE -ne 0) {
-            git push origin "${env:GITHUB_SHA}:refs/tags/v2.0.0"
+            git push origin "${env:GITHUB_SHA}:refs/tags/v2.0.1"
             if ($LASTEXITCODE) { throw 'Tag publication failed' }
-            gh release create v2.0.0 $asset --verify-tag --latest --title 'Screenshot 2.0.0' --notes-file RELEASE_NOTES.md
+            gh release create v2.0.1 $asset $update SHA256SUMS.txt --verify-tag --latest --title 'Screenshot 2.0.1' --notes-file RELEASE_NOTES.md
             if ($LASTEXITCODE) { throw 'Release publication failed' }
           } else {
-            gh release upload v2.0.0 $asset --clobber
+            gh release upload v2.0.1 $asset $update SHA256SUMS.txt --clobber
             if ($LASTEXITCODE) { throw 'Installer upload failed' }
-            gh release edit v2.0.0 --latest --prerelease=false
+            gh release edit v2.0.1 --latest --prerelease=false
             if ($LASTEXITCODE) { throw 'Could not mark release Latest' }
           }
       - name: Set the repository default branch

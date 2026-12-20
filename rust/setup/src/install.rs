@@ -140,6 +140,7 @@ impl Installer {
         PROGRESS.store(15, Ordering::Relaxed);
         fs::create_dir_all(&directory)?;
         replace(&app, include_bytes!("../payload/Screenshot.exe"))?;
+        replace(&owned(&directory, "UpdateCore.exe")?, include_bytes!("../payload/UpdateCore.exe"))?;
         PROGRESS.store(55, Ordering::Relaxed);
 
         let running = std::env::current_exe()?;
@@ -180,6 +181,7 @@ impl Installer {
         let app = owned(&path, APP)?;
         stop(&app)?;
         ignore_missing(fs::remove_file(&app))?;
+        ignore_missing(fs::remove_file(owned(&path, "UpdateCore.exe")?))?;
         if let Ok(run) = hkcu().open_subkey_with_flags(RUN, KEY_SET_VALUE) {
             ignore_missing(run.delete_value("Screenshot"))?;
         }

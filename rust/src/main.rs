@@ -172,6 +172,15 @@ mod app {
         }
 
         let stop = quit_event();
+        if let Ok(name) = std::env::var("SANDER_UPDATE_READY") {
+            if name.starts_with("Local\\SanderStripa.UpdateReady.") {
+                unsafe {
+                    use windows_sys::Win32::System::Threading::{OpenEventW, SetEvent};
+                    let event = OpenEventW(0x0002, 0, wide(&name).as_ptr());
+                    if !event.is_null() { SetEvent(event); CloseHandle(event); }
+                }
+            }
+        }
         if capture {
             unsafe {
                 PostMessageW(hwnd, WM_HOTKEY, hotkey::ID as usize, 0);
@@ -245,6 +254,11 @@ mod app {
                 }
             }
             SETTINGS => settings::show(instance, PREVIEW.get()),
+            0x805c => {
+                if overlay::active() { return 0; }
+                unsafe { PostQuitMessage(0); }
+                return 1;
+            },
             overlay::CAPTURE_FAILED => {
                 settings::show(instance, PREVIEW.get());
                 settings::capture_notice(wp != 0);
