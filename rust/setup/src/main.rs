@@ -113,7 +113,7 @@ impl Palette {
             }
         } else {
             Self {
-                bg: 0xfcfcfd,
+                bg: 0xfdfafa,
                 ink: 0x242628,
                 muted: 0x73767b,
                 border: 0xe6e7e9,
@@ -569,16 +569,6 @@ impl Setup {
             d.text(value, area, size, weight, ink, align, spacing)
         };
         d.round(rect(0.5, 0.5, 853.0, 576.0), 0.0, None, Some(p.border));
-        d.line(45.0, 527.5, 809.0, 527.5, 1.0, p.border);
-        text(
-            "by CONNECT.",
-            rect(45.0, 528.0, 300.0, 48.0),
-            10.0,
-            400,
-            p.muted,
-            L,
-            1.0,
-        );
         match self.stage {
             Stage::Welcome => {
                 d.ribbon(rect(391.0, 61.0, 440.0, 365.0));
@@ -621,8 +611,8 @@ impl Setup {
                 }
             }
             Stage::Language => {
-                d.ribbon(rect(391.0, 61.0, 440.0, 365.0));
-                text(tr("УСТАНОВКА", "INSTALLATION"), rect(45.0, 167.0, 315.0, 17.0), 12.0, 600, p.ink, L, 4.0);
+                // The original artwork extends beyond the right edge, as in the approved design.
+                d.ribbon(rect(275.0, -4.0, 900.0, 600.0));
                 text("Screenshot", rect(45.0, 197.0, 365.0, 52.0), 42.0, 500, p.ink, L, -1.8);
                 text(tr("Язык установки", "Installation language"), rect(45.0, 265.0, 228.0, 18.0), 12.0, 400, p.ink, L, 0.0);
             }
@@ -797,6 +787,16 @@ impl Setup {
                 }
             }
         }
+        d.line(45.0, 527.5, 809.0, 527.5, 1.0, if self.dark { p.border } else { 0xdbdddf });
+        text(
+            "by CONNECT.",
+            rect(45.0, 528.0, 300.0, 48.0),
+            10.0,
+            400,
+            p.muted,
+            L,
+            1.0,
+        );
         if !self.error.is_empty() {
             let top = if self.stage == Stage::Settings && !self.uninstall { 336.0 } else { 439.0 };
             d.round(rect(45.0, top, 764.0, 83.0), 0.0, Some(p.bg), None);

@@ -31,7 +31,7 @@ u.BringWindowToTop.argtypes = [w.HWND]
 u.UpdateWindow.argtypes = [w.HWND]
 u.SetProcessDpiAwarenessContext(c.c_void_p(-4))
 
-setup = Path("Screenshot-2.0.3-Release-x64.exe").resolve()
+setup = Path("Screenshot-2.0.4-Release-x64.exe").resolve()
 payload = Path("rust/setup/payload/Screenshot.exe")
 target = Path(os.environ["RUNNER_TEMP"]) / "Screenshot Native Setup"
 review = Path("installer-review")
@@ -125,7 +125,7 @@ def setting(name):
 def install(clean):
     dark = clean
     windows_theme(dark)
-    bg = (8, 9, 11) if dark else (252, 252, 253)
+    bg = (8, 9, 11) if dark else (253, 250, 250)
     theme = "dark" if dark else "light"
     with open(review / "install-log.txt", "ab", buffering=0) as log, subprocess.Popen([str(setup)], stderr=log) as process:
         hwnd = None
@@ -202,7 +202,7 @@ def install(clean):
             shot(hwnd, f"{theme}-hotkey", bg, marker=(65, 310, button))
             assert desktop_link.exists() == clean and menu_link.exists() == clean, "Shortcut choices were not applied"
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Screenshot") as k:
-                assert winreg.QueryValueEx(k, "DisplayVersion")[0] == "2.0.3"
+                assert winreg.QueryValueEx(k, "DisplayVersion")[0] == "2.0.4"
                 assert Path(winreg.QueryValueEx(k, "InstallLocation")[0]) == target
             if clean:
                 (target / "user-owned-sentinel.txt").write_text("preserve")
@@ -259,7 +259,7 @@ try:
             click(hwnd, 140, 345)
             until(lambda: not (target / "Screenshot.exe").exists(), "Application was not removed")
             time.sleep(1)
-            shot(hwnd, "removed", (252, 252, 253))
+            shot(hwnd, "removed", (253, 250, 250))
             click(hwnd, 427, 341)
             assert process.wait(timeout=10) == 0
             until(lambda: not uninstaller.exists(), "Uninstaller did not clean up after exit")
