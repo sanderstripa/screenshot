@@ -21,6 +21,8 @@ use crate::{
 
 const WIDTH: f32 = 460.0;
 const HEIGHT: f32 = 696.0;
+pub const UPDATE_BUTTON_BOUNDS: (f32, f32, f32, f32) = (28.0, 585.0, 432.0, 639.0);
+pub const ABOUT_FOOTER_BOUNDS: (f32, f32, f32, f32) = (100.0, 660.0, 360.0, 690.0);
 const SHEET_TIMER: usize = 3;
 const RETRY_TIMER: usize = 2;
 
@@ -627,8 +629,8 @@ impl Settings {
             (0, (28.0, 110.0, 432.0, 146.0)),
             (8, (28.0, 232.0, 208.0, 268.0)),
             (6, (300.0, 415.0, 432.0, 451.0)),
-            (9, (232.0, 635.0, 432.0, 667.0)),
-            (12, (165.0, 671.0, 295.0, 693.0)),
+            (9, UPDATE_BUTTON_BOUNDS),
+            (12, ABOUT_FOOTER_BOUNDS),
         ] {
             if within(left, top, right, bottom) {
                 return id;

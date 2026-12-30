@@ -1,4 +1,4 @@
-use crate::settings::Settings;
+use crate::settings::{ABOUT_FOOTER_BOUNDS, Settings, UPDATE_BUTTON_BOUNDS};
 use crate::win::wide;
 use windows::{
     Foundation::Numerics::Matrix3x2,
@@ -267,65 +267,95 @@ impl Drawing {
         );
         text(
             tr("О Screenshot", "About Screenshot"),
-            rect(28.0, 478.0, 432.0, 501.0),
+            rect(28.0, 478.0, 320.0, 501.0),
             SECTION,
             p.ink,
         );
-        text(
-            tr("Версия Screenshot", "Screenshot version"),
-            rect(28.0, 515.0, 280.0, 539.0),
-            BODY,
-            p.ink,
-        );
-        self.text(
-            env!("CARGO_PKG_VERSION"),
-            rect(340.0, 515.0, 432.0, 539.0),
-            BODY,
-            p.ink,
-            true,
-            0.0,
-        );
-        text(
-            tr("Разработчик", "Developer"),
-            rect(28.0, 547.0, 280.0, 571.0),
-            BODY,
-            p.ink,
-        );
-        self.text(
-            "Sander Stripa",
-            rect(300.0, 547.0, 432.0, 571.0),
+        self.text_aligned(
+            concat!("v", env!("CARGO_PKG_VERSION")),
+            rect(320.0, 478.0, 432.0, 501.0),
             BODY,
             p.muted,
-            true,
+            DWRITE_TEXT_ALIGNMENT_TRAILING,
+            false,
             0.0,
         );
-        let update=crate::settings::update_state();
-        let ok=matches!(update.state,2|5|8);
-        self.line(28.0,578.0,432.0,578.0,p.border);
-        self.round(rect(28.0,590.0,54.0,616.0),13.0,if ok{0x73c99a}else if update.state==7{0xe48181}else{p.field},true);
+        self.line(28.0, 513.0, 432.0, 513.0, p.border);
+
+        let update = crate::settings::update_state();
+        let ok = matches!(update.state, 2 | 5 | 8);
+        let status_color = if ok {
+            if s.light { 0x528875 } else { 0x91c5ab }
+        } else if update.state == 7 {
+            if s.light { 0xb24b4b } else { 0xe48181 }
+        } else {
+            p.muted
+        };
+        let icon = rect(29.0, 541.0, 43.0, 555.0);
+        self.round(icon, 7.0, status_color, false);
         if ok {
-            self.line(34.0,603.0,39.0,608.0,0x17472d);
-            self.line(39.0,608.0,48.0,598.0,0x17472d);
+            self.line(32.0, 548.0, 35.0, 551.0, status_color);
+            self.line(35.0, 551.0, 40.0, 545.0, status_color);
         } else {
-            self.text(match update.state{3=>"↑",4=>"↓",7=>"!",_=>"↻"},rect(28.0,590.0,54.0,616.0),BODY,p.ink,true,0.0);
+            self.text(
+                match update.state {
+                    3 => "↑",
+                    4 => "↓",
+                    7 => "!",
+                    _ => "·",
+                },
+                rect(27.0, 537.0, 45.0, 559.0),
+                HINT,
+                status_color,
+                true,
+                0.0,
+            );
         }
-        text(update.label(s.english),rect(64.0,582.0,432.0,604.0),SECTION,p.ink);
-        self.text(&update.detail(s.english),rect(64.0,604.0,432.0,624.0),HINT,p.muted,false,0.0);
-        if update.state==4 {
-            self.round(rect(64.0,625.0,432.0,629.0),2.0,p.field,true);
-            if update.progress>0 {self.round(rect(64.0,625.0,64.0+368.0*update.progress as f32/100.0,629.0),2.0,0x73c99a,true);}
-        }
-        let button_rect=rect(232.0,635.0,432.0,667.0);
-        if update.enabled() {
-            self.button(s,p,9,button_rect,update.button(s.english),matches!(update.state,3|5));
-        } else {
-            self.field(button_rect,8.0,p.field,p.border);
-            self.text(update.button(s.english),button_rect,BODY,p.muted,true,0.0);
-        }
+        let has_detail = matches!(update.state, 3 | 4 | 5 | 6 | 7 | 10);
         self.text(
-            "by connect.",
-            rect(165.0, 671.0, 295.0, 693.0),
-            HINT,
+            update.label(s.english),
+            rect(52.0, 539.0, 432.0, 559.0),
+            BODY,
+            p.ink,
+            false,
+            0.0,
+        );
+        if has_detail {
+            self.text(
+                &update.detail(s.english),
+                rect(52.0, 558.0, 432.0, 575.0),
+                HINT,
+                p.muted,
+                false,
+                0.0,
+            );
+        }
+        if update.state == 4 {
+            self.round(rect(52.0, 575.0, 432.0, 579.0), 2.0, p.field, true);
+            if update.progress > 0 {
+                self.round(
+                    rect(52.0, 575.0, 52.0 + 380.0 * update.progress as f32 / 100.0, 579.0),
+                    2.0,
+                    0x73c99a,
+                    true,
+                );
+            }
+        }
+
+        let (left, top, right, bottom) = UPDATE_BUTTON_BOUNDS;
+        let button_rect = rect(left, top, right, bottom);
+        if update.enabled() {
+            self.button(s, p, 9, button_rect, update.button(s.english), matches!(update.state, 3 | 5));
+        } else {
+            self.field(button_rect, 8.0, p.field, p.border);
+            self.text(update.button(s.english), button_rect, BODY, p.muted, true, 0.0);
+        }
+        let (left, top, right, bottom) = ABOUT_FOOTER_BOUNDS;
+        let footer_rect = rect(left, top, right, bottom);
+        self.text(
+            "Sander Stripa · by connect.",
+            footer_rect,
+            BODY,
             if s.hovered != 12 {
                 p.muted
             } else if s.light {
@@ -336,6 +366,7 @@ impl Drawing {
             true,
             0.0,
         );
+        self.feedback(footer_rect, p.muted, false, false, s.keyboard_focus && s.focused == 12);
         if s.language_open {
             self.field(rect(298.0, 454.0, 434.0, 532.0), 8.0, p.surface, p.border);
             for (id, top, label) in [(13, 458.0, "Русский"), (14, 493.0, "English")] {
@@ -358,6 +389,11 @@ impl Drawing {
     }
 
     fn text(&self, value: &str, r: BoxRect, font: usize, rgb: u32, centered: bool, spacing: f32) {
+        let alignment = if centered { DWRITE_TEXT_ALIGNMENT_CENTER } else { DWRITE_TEXT_ALIGNMENT_LEADING };
+        self.text_aligned(value, r, font, rgb, alignment, centered, spacing);
+    }
+
+    fn text_aligned(&self, value: &str, r: BoxRect, font: usize, rgb: u32, alignment: DWRITE_TEXT_ALIGNMENT, centered: bool, spacing: f32) {
         let wide = wide(value);
         unsafe {
             let Ok(layout) = self.fonts.CreateTextLayout(
@@ -368,8 +404,8 @@ impl Drawing {
             ) else {
                 return;
             };
+            let _ = layout.SetTextAlignment(alignment);
             if centered {
-                let _ = layout.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
                 let _ = layout.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             }
             if spacing != 0.0 {
