@@ -551,11 +551,11 @@ impl Setup {
         }
         add(
             Id::Minimize,
-            rect(740.0, 21.0, 28.0, 30.0),
+            rect(774.0, 21.0, 28.0, 30.0),
             "",
             Kind::Caption,
         );
-        add(Id::Close, rect(781.0, 21.0, 28.0, 30.0), "", Kind::Caption);
+        add(Id::Close, rect(815.0, 21.0, 28.0, 30.0), "", Kind::Caption);
         controls
     }
 
