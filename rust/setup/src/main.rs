@@ -25,8 +25,9 @@ use windows_sys::Win32::{
     UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
-const WIDTH: f32 = 854.0;
-const HEIGHT: f32 = 577.0;
+const WIDTH: f32 = 840.0;
+const HEIGHT: f32 = 540.0;
+const CORNER_RADIUS: f32 = 8.0;
 const TIMER: usize = 20;
 const WM_MOUSELEAVE: u32 = 0x02a3;
 
@@ -219,6 +220,29 @@ fn init() -> Result<(), String> {
     result
 }
 
+fn apply_window_corners(hwnd: HWND, scale: f32, width: i32, height: i32) {
+    unsafe {
+        // Prefer compositor-managed Windows 11 corners (including the native shadow).
+        let preference = DWMWCP_ROUND;
+        if DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            (&preference as *const i32).cast(),
+            size_of::<i32>() as u32,
+        ) >= 0 {
+            return;
+        }
+
+        // Older Windows versions do not support the DWM corner preference.
+        // Match the standard radius using a DPI-aware native window region.
+        let diameter = (CORNER_RADIUS * 2.0 * scale).round() as i32;
+        let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
+        if !region.is_null() && SetWindowRgn(hwnd, region, 1) == 0 {
+            DeleteObject(region);
+        }
+    }
+}
+
 fn window() -> Result<(), String> {
     let uninstall = std::env::args_os().any(|arg| arg == "--uninstall");
     let backend = Installer::new(uninstall);
@@ -269,6 +293,7 @@ fn window() -> Result<(), String> {
         if hwnd.is_null() {
             return Err(std::io::Error::last_os_error().to_string());
         }
+        apply_window_corners(hwnd, scale, w, h);
         let edit = CreateWindowExW(
             0,
             wide("EDIT").as_ptr(),
@@ -398,28 +423,28 @@ impl Setup {
                 );
             }
             Stage::Language => {
-                add(Id::Language, rect(45.0, 291.0, 228.0, 42.0),
+                add(Id::Language, rect(45.0, 269.0, 228.0, 42.0),
                     if self.english { "English" } else { "Русский" }, Kind::LanguageField);
-                add(Id::LanguageNext, rect(45.0, 349.0, 228.0, 49.0),
+                add(Id::LanguageNext, rect(45.0, 327.0, 228.0, 49.0),
                     tr("Далее", "Next"), Kind::Primary);
                 if self.language_open {
-                    add(Id::Ru, rect(50.0, 343.0, 218.0, 34.0), "Русский", Kind::LanguageOption(!self.english));
-                    add(Id::En, rect(50.0, 377.0, 218.0, 34.0), "English", Kind::LanguageOption(self.english));
+                    add(Id::Ru, rect(50.0, 321.0, 218.0, 34.0), "Русский", Kind::LanguageOption(!self.english));
+                    add(Id::En, rect(50.0, 355.0, 218.0, 34.0), "English", Kind::LanguageOption(self.english));
                 }
             }
             Stage::Settings if !self.uninstall => {
                 let bw = if self.english { 82.0 } else { 91.0 };
-                add(Id::Path, rect(45.0, 151.0, 764.0 - bw - 10.0, 35.0), "", Kind::Edit);
-                add(Id::Browse, rect(809.0 - bw, 151.0, bw, 35.0), tr("Выбрать…", "Browse…"), Kind::Outline);
-                add(Id::Desktop, rect(45.0, 211.0, 764.0, 38.0), tr("Ярлык на рабочем столе", "Desktop shortcut"), Kind::Toggle(self.desktop));
-                add(Id::Menu, rect(45.0, 249.0, 764.0, 38.0), tr("Ярлык в меню «Пуск»", "Start menu shortcut"), Kind::Toggle(self.menu));
-                add(Id::Back, rect(45.0, 446.0, 106.0, 49.0), tr("Назад", "Back"), Kind::Outline);
-                add(Id::Accept, rect(549.0, 446.0, 260.0, 49.0), tr("Установить", "Install"), Kind::Primary);
+                add(Id::Path, rect(45.0, 151.0, WIDTH - 90.0 - bw - 10.0, 35.0), "", Kind::Edit);
+                add(Id::Browse, rect(WIDTH - 45.0 - bw, 151.0, bw, 35.0), tr("Выбрать…", "Browse…"), Kind::Outline);
+                add(Id::Desktop, rect(45.0, 211.0, WIDTH - 90.0, 38.0), tr("Ярлык на рабочем столе", "Desktop shortcut"), Kind::Toggle(self.desktop));
+                add(Id::Menu, rect(45.0, 249.0, WIDTH - 90.0, 38.0), tr("Ярлык в меню «Пуск»", "Start menu shortcut"), Kind::Toggle(self.menu));
+                add(Id::Back, rect(45.0, HEIGHT - 131.0, 106.0, 49.0), tr("Назад", "Back"), Kind::Outline);
+                add(Id::Accept, rect(WIDTH - 305.0, HEIGHT - 131.0, 260.0, 49.0), tr("Установить", "Install"), Kind::Primary);
             }
             Stage::Settings => {
                 add(
                     Id::Back,
-                    rect(777.0, 69.0, 60.0, 24.0),
+                    rect(WIDTH - 77.0, 69.0, 60.0, 24.0),
                     tr("Назад", "Back"),
                     Kind::Text,
                 );
@@ -458,25 +483,25 @@ impl Setup {
                     let bw = if self.english { 82.0 } else { 91.0 };
                     add(
                         Id::Path,
-                        rect(45.0, 185.0, 764.0 - bw - 10.0, 35.0),
+                        rect(45.0, 185.0, WIDTH - 90.0 - bw - 10.0, 35.0),
                         "",
                         Kind::Edit,
                     );
                     add(
                         Id::Browse,
-                        rect(809.0 - bw, 185.0, bw, 35.0),
+                        rect(WIDTH - 45.0 - bw, 185.0, bw, 35.0),
                         tr("Выбрать…", "Browse…"),
                         Kind::Outline,
                     );
                     add(
                         Id::Desktop,
-                        rect(45.0, 233.0, 764.0, 38.0),
+                        rect(45.0, 233.0, WIDTH - 90.0, 38.0),
                         tr("Ярлык на рабочем столе", "Desktop shortcut"),
                         Kind::Toggle(self.desktop),
                     );
                     add(
                         Id::Menu,
-                        rect(45.0, 271.0, 764.0, 38.0),
+                        rect(45.0, 271.0, WIDTH - 90.0, 38.0),
                         tr("Ярлык в меню «Пуск»", "Start menu shortcut"),
                         Kind::Toggle(self.menu),
                     );
@@ -537,25 +562,25 @@ impl Setup {
                     add(Id::Launch, rect((WIDTH - w) / 2.0, y - 54.0, w, 38.0),
                         tr("Запустить приложение", "Launch application"), Kind::Toggle(self.launch));
                 }
-                add(Id::Done, rect(313.0, y, 228.0, 49.0), tr("Готово", "Done"), Kind::Primary);
+                add(Id::Done, rect((WIDTH - 228.0) / 2.0, y, 228.0, 49.0), tr("Готово", "Done"), Kind::Primary);
             }
             Stage::Installing => {}
         }
         if !self.error.is_empty() {
             add(
                 Id::Retry,
-                rect(45.0, if self.stage == Stage::Settings && !self.uninstall { 387.0 } else { 490.0 }, 100.0, 22.0),
+                rect(45.0, if self.stage == Stage::Settings && !self.uninstall { 387.0 } else { HEIGHT - 87.0 }, 100.0, 22.0),
                 tr("Повторить", "Retry"),
                 Kind::Text,
             );
         }
         add(
             Id::Minimize,
-            rect(774.0, 21.0, 28.0, 30.0),
+            rect(WIDTH - 80.0, 21.0, 28.0, 30.0),
             "",
             Kind::Caption,
         );
-        add(Id::Close, rect(815.0, 21.0, 28.0, 30.0), "", Kind::Caption);
+        add(Id::Close, rect(WIDTH - 39.0, 21.0, 28.0, 30.0), "", Kind::Caption);
         controls
     }
 
@@ -568,10 +593,9 @@ impl Setup {
         let text = |value, area, size, weight, ink, align, spacing| {
             d.text(value, area, size, weight, ink, align, spacing)
         };
-        d.round(rect(0.5, 0.5, 853.0, 576.0), 0.0, None, Some(p.border));
         match self.stage {
             Stage::Welcome => {
-                d.ribbon(rect(391.0, 61.0, 440.0, 365.0));
+                d.ribbon(rect(WIDTH - 463.0, 61.0, 440.0, 365.0));
                 let y = if self.uninstall { 177.0 } else { 192.0 };
                 text(
                     if self.uninstall {
@@ -612,9 +636,9 @@ impl Setup {
             }
             Stage::Language => {
                 // The original artwork extends beyond the right edge, as in the approved design.
-                d.ribbon(rect(275.0, -4.0, 900.0, 600.0));
-                text("Screenshot", rect(45.0, 197.0, 365.0, 52.0), 42.0, 500, p.ink, L, -1.8);
-                text(tr("Язык установки", "Installation language"), rect(45.0, 265.0, 228.0, 18.0), 12.0, 400, p.ink, L, 0.0);
+                d.ribbon(rect(WIDTH - 579.0, -4.0, 900.0, 600.0));
+                text("Screenshot", rect(45.0, 175.0, 365.0, 52.0), 42.0, 500, p.ink, L, -1.8);
+                text(tr("Язык установки", "Installation language"), rect(45.0, 243.0, 228.0, 18.0), 12.0, 400, p.ink, L, 0.0);
             }
             Stage::Settings if !self.uninstall => {
                 text(tr("Параметры установки", "Installation options"), rect(45.0, 66.0, 600.0, 29.0), 23.0, 500, p.ink, L, 0.0);
@@ -661,11 +685,11 @@ impl Setup {
                 }
             }
             Stage::Installing => {
-                d.ribbon(rect(192.0, 69.0, 470.0, 305.0));
+                d.ribbon(rect((WIDTH - 470.0) / 2.0, 69.0, 470.0, 305.0));
                 let progress = PROGRESS.load(Ordering::Relaxed).min(99) as f32 / 100.0;
-                d.round(rect(45.0, 472.0, 764.0, 4.0), 2.0, Some(p.border), None);
+                d.round(rect(45.0, HEIGHT - 105.0, WIDTH - 90.0, 4.0), 2.0, Some(p.border), None);
                 d.round(
-                    rect(45.0, 472.0, 764.0 * progress, 4.0),
+                    rect(45.0, HEIGHT - 105.0, (WIDTH - 90.0) * progress, 4.0),
                     2.0,
                     Some(p.button),
                     None,
@@ -676,7 +700,7 @@ impl Setup {
                     } else {
                         tr("Установка…", "Installing…")
                     },
-                    rect(45.0, 488.0, 764.0, 15.0),
+                    rect(45.0, HEIGHT - 89.0, WIDTH - 90.0, 15.0),
                     11.0,
                     400,
                     p.muted,
@@ -722,7 +746,7 @@ impl Setup {
                         "Заменить системное действие?",
                         "Replace the Windows action?",
                     ),
-                    rect(45.0, 146.0, 764.0, 29.0),
+                    rect(45.0, 146.0, WIDTH - 90.0, 29.0),
                     23.0,
                     500,
                     p.ink,
@@ -745,13 +769,13 @@ impl Setup {
             Stage::Finish => {
                 let y = if self.uninstall { 215.0 } else { 197.0 };
                 if !self.uninstall {
-                    d.round(rect(405.0, 141.0, 44.0, 44.0), 22.0, Some(0x2eaf68), None);
-                    d.line(416.0, 163.0, 424.0, 171.0, 3.0, 0xffffff);
-                    d.line(424.0, 171.0, 438.0, 155.0, 3.0, 0xffffff);
+                    d.round(rect(WIDTH / 2.0 - 22.0, 141.0, 44.0, 44.0), 22.0, Some(0x2eaf68), None);
+                    d.line(WIDTH / 2.0 - 11.0, 163.0, WIDTH / 2.0 - 3.0, 171.0, 3.0, 0xffffff);
+                    d.line(WIDTH / 2.0 - 3.0, 171.0, WIDTH / 2.0 + 11.0, 155.0, 3.0, 0xffffff);
                 }
                 text(
                     "Screenshot",
-                    rect(45.0, y, 764.0, 52.0),
+                    rect(45.0, y, WIDTH - 90.0, 52.0),
                     42.0,
                     500,
                     p.ink,
@@ -764,7 +788,7 @@ impl Setup {
                     } else {
                         tr("Установка завершена", "Installation complete")
                     },
-                    rect(45.0, y + 65.0, 764.0, 20.0),
+                    rect(45.0, y + 65.0, WIDTH - 90.0, 20.0),
                     14.0,
                     400,
                     p.ink,
@@ -777,7 +801,7 @@ impl Setup {
                             "Для активации Print Screen может потребоваться повторный вход в Windows.",
                             "Sign out and back in to activate Print Screen if needed.",
                         ),
-                        rect(45.0, 294.0, 764.0, 20.0),
+                        rect(45.0, 294.0, WIDTH - 90.0, 20.0),
                         10.0,
                         400,
                         p.muted,
@@ -787,10 +811,10 @@ impl Setup {
                 }
             }
         }
-        d.line(45.0, 527.5, 809.0, 527.5, 1.0, if self.dark { p.border } else { 0xdbdddf });
+        d.line(45.0, HEIGHT - 49.5, WIDTH - 45.0, HEIGHT - 49.5, 1.0, if self.dark { p.border } else { 0xdbdddf });
         text(
             "by CONNECT.",
-            rect(45.0, 528.0, 300.0, 48.0),
+            rect(45.0, HEIGHT - 49.0, 300.0, 48.0),
             10.0,
             400,
             p.muted,
@@ -798,12 +822,12 @@ impl Setup {
             1.0,
         );
         if !self.error.is_empty() {
-            let top = if self.stage == Stage::Settings && !self.uninstall { 336.0 } else { 439.0 };
-            d.round(rect(45.0, top, 764.0, 83.0), 0.0, Some(p.bg), None);
-            d.line(45.0, top + 0.5, 809.0, top + 0.5, 1.0, p.border);
+            let top = if self.stage == Stage::Settings && !self.uninstall { 336.0 } else { HEIGHT - 138.0 };
+            d.round(rect(45.0, top, WIDTH - 90.0, 83.0), 0.0, Some(p.bg), None);
+            d.line(45.0, top + 0.5, WIDTH - 45.0, top + 0.5, 1.0, p.border);
             text(
                 &self.error,
-                rect(45.0, top + 10.0, 764.0, 39.0),
+                rect(45.0, top + 10.0, WIDTH - 90.0, 39.0),
                 11.0,
                 400,
                 p.ink,
@@ -813,11 +837,12 @@ impl Setup {
         }
         for c in self.controls() {
             if self.stage == Stage::Language && self.language_open && c.id == Id::Ru {
-                d.round(rect(45.0, 337.0, 228.0, 80.0), 9.0,
+                d.round(rect(45.0, 315.0, 228.0, 80.0), 9.0,
                     Some(if self.dark { 0x111215 } else { 0xfcfcfd }), Some(p.border));
             }
             self.draw_control(d, &p, &c);
         }
+        d.round(rect(0.5, 0.5, WIDTH - 1.0, HEIGHT - 1.0), CORNER_RADIUS, None, Some(p.border));
     }
 
     fn draw_control(&self, d: &Drawing, p: &Palette, c: &Control) {
@@ -1467,7 +1492,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     if s.stage == Stage::Language && s.language_open && !matches!(id, Some(Id::Language | Id::Ru | Id::En)) {
                         s.language_open = false;
                         // No click-through into the action underneath the menu.
-                        if id.is_none() || contains(rect(45.0, 337.0, 228.0, 80.0), pos.x as f32 / s.scale, pos.y as f32 / s.scale) {
+                        if id.is_none() || contains(rect(45.0, 315.0, 228.0, 80.0), pos.x as f32 / s.scale, pos.y as f32 / s.scale) {
                             s.pressed = None;
                             InvalidateRect(hwnd, null(), 0);
                             return Some(0);
@@ -1532,6 +1557,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 height,
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
+            apply_window_corners(hwnd, GetDpiForWindow(hwnd) as f32 / 96.0, width, height);
         }
         STATE.with_borrow_mut(|state| {
             if let Some(s) = state {
