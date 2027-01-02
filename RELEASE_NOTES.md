@@ -1,4 +1,5 @@
-# Screenshot 2.0.7
+# Screenshot 2.0.8
 
-- Shift the installer minimize and close buttons 34 logical pixels to the right, matching Aruni 2.1.8.
-- No other functional or visual changes.
+- Приведён размер окна установщика к стандарту Aruni: 840 × 540 логических пикселей.
+- Скруглены углы окна с учётом DPI; привязки элементов адаптированы к новому размеру.
+- Функционал приложения и установщика не изменён.
